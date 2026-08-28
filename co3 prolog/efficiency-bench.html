@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Efficiency Bench — model cost/latency comparison</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#E9EDE9;
+    --panel:#FFFFFF;
+    --grid:#D7DED9;
+    --hairline:#C7D0CB;
+    --ink:#16232B;
+    --ink-soft:#52646F;
+    --rust:#B5482A;
+    --teal:#1E7A6E;
+    --amber:#E8A33D;
+    --rust-tint:#F3E2DB;
+    --teal-tint:#DCEAE7;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0/100% 28px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/28px 100%,
+      var(--paper);
+    color:var(--ink);
+    font-family:'IBM Plex Sans', sans-serif;
+    min-height:100vh;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:36px 24px 80px;}
+  header{margin-bottom:28px;}
+  .eyebrow{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:12px;
+    letter-spacing:.12em;
+    text-transform:uppercase;
+    color:var(--ink-soft);
+    margin:0 0 6px;
+  }
+  h1{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:700;
+    font-size:34px;
+    margin:0 0 8px;
+    letter-spacing:-.01em;
+  }
+  .sub{color:var(--ink-soft);font-size:15px;max-width:640px;line-height:1.5;margin:0;}
+
+  .grid{display:grid;grid-template-columns:320px 1fr;gap:20px;margin-top:28px;}
+  @media (max-width:860px){.grid{grid-template-columns:1fr;}}
+
+  .panel{
+    background:var(--panel);
+    border:1px solid var(--hairline);
+    border-radius:2px;
+    padding:20px;
+  }
+  .panel h2{
+    font-family:'Space Grotesk',sans-serif;
+    font-size:14px;
+    text-transform:uppercase;
+    letter-spacing:.08em;
+    margin:0 0 14px;
+    display:flex;align-items:center;gap:8px;
+  }
+  .panel h2::before{content:"";width:8px;height:8px;background:var(--teal);display:inline-block;}
+
+  label{display:block;font-size:12px;color:var(--ink-soft);margin:14px 0 5px;font-family:'IBM Plex Mono',monospace;}
+  label:first-of-type{margin-top:0;}
+  input[type=password],input[type=text],textarea{
+    width:100%;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;
+    padding:9px 10px;
+    border:1px solid var(--hairline);
+    border-radius:2px;
+    background:var(--paper);
+    color:var(--ink);
+  }
+  textarea{resize:vertical;min-height:90px;font-family:'IBM Plex Sans',sans-serif;font-size:14px;}
+  input:focus,textarea:focus{outline:2px solid var(--teal);outline-offset:1px;}
+
+  .keyhint{font-size:12px;color:var(--ink-soft);margin-top:6px;line-height:1.4;}
+  .keyhint a{color:var(--teal);}
+
+  .model-list{display:flex;flex-direction:column;gap:8px;margin-top:6px;}
+  .model-row{
+    display:flex;align-items:center;gap:9px;
+    font-family:'IBM Plex Mono',monospace;font-size:12.5px;
+    padding:7px 9px;
+    border:1px solid var(--hairline);
+    border-radius:2px;
+    background:var(--paper);
+    cursor:pointer;
+  }
+  .model-row input{width:auto;}
+  .tag{font-size:10px;padding:2px 6px;border-radius:9px;font-family:'IBM Plex Mono',monospace;letter-spacing:.03em;}
+  .tag.baseline{background:var(--rust-tint);color:var(--rust);}
+  .tag.efficient{background:var(--teal-tint);color:var(--teal);}
+
+  .addrow{display:flex;gap:6px;margin-top:10px;}
+  .addrow input{flex:1;}
+  .addrow button{width:auto;padding:9px 12px;}
+
+  button{
+    font-family:'Space Grotesk',sans-serif;
+    font-weight:600;
+    font-size:13px;
+    border:none;
+    border-radius:2px;
+    padding:12px 16px;
+    cursor:pointer;
+    background:var(--ink);
+    color:var(--paper);
+    letter-spacing:.01em;
+  }
+  button.secondary{background:transparent;border:1px solid var(--hairline);color:var(--ink);}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+  .run-btn{width:100%;margin-top:18px;padding:13px;font-size:14px;background:var(--teal);color:#fff;}
+  .run-btn:hover:not(:disabled){background:#166258;}
+
+  .status{font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--ink-soft);margin-top:10px;min-height:16px;}
+
+  .results{display:flex;flex-direction:column;gap:14px;}
+  .result-card{
+    background:var(--panel);border:1px solid var(--hairline);border-radius:2px;padding:16px 18px;
+  }
+  .result-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;}
+  .result-model{font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:13.5px;}
+  .stat-row{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--ink-soft);}
+  .stat-row b{color:var(--ink);font-weight:600;}
+  .result-body{margin-top:10px;font-size:13.5px;line-height:1.55;color:var(--ink);max-height:160px;overflow-y:auto;padding-right:4px;}
+  .result-card.error{border-color:var(--rust);}
+  .result-card.error .result-body{color:var(--rust);}
+  .rate{display:flex;gap:4px;margin-top:10px;align-items:center;}
+  .rate span{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--ink-soft);margin-right:4px;}
+  .star{cursor:pointer;font-size:16px;color:var(--hairline);user-select:none;}
+  .star.on{color:var(--amber);}
+
+  .plot-panel{margin-top:20px;}
+  .plot-title-row{display:flex;justify-content:space-between;align-items:baseline;}
+  .plot-note{font-size:12px;color:var(--ink-soft);font-family:'IBM Plex Mono',monospace;}
+  svg{width:100%;height:auto;display:block;margin-top:8px;}
+  .axis-label{font-family:'IBM Plex Mono',monospace;font-size:10px;fill:var(--ink-soft);}
+  .grid-line{stroke:var(--grid);stroke-width:1;}
+  .frontier-line{stroke:var(--amber);stroke-width:1.5;stroke-dasharray:4 3;fill:none;}
+  .dot-label{font-family:'IBM Plex Mono',monospace;font-size:10px;fill:var(--ink);}
+
+  .empty{color:var(--ink-soft);font-size:13.5px;font-family:'IBM Plex Mono',monospace;padding:30px 0;text-align:center;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">// efficiency bench</p>
+    <h1>Cost and latency, side by side</h1>
+    <p class="sub">Run one prompt across a flagship model and a set of smaller open models through OpenRouter. Every point on the plot below is a real request — real latency, real dollars, not a benchmark someone else ran on different hardware.</p>
+  </header>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Setup</h2>
+
+      <label for="apikey">OpenRouter API key</label>
+      <input type="password" id="apikey" placeholder="sk-or-v1-...">
+      <p class="keyhint">Kept in this tab's memory only — cleared on reload. Get a key at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">openrouter.ai/keys</a>. New accounts get free credit.</p>
+
+      <label>Baseline</label>
+      <div class="model-list" id="baseline-list"></div>
+
+      <label>Efficient models</label>
+      <div class="model-list" id="efficient-list"></div>
+
+      <div class="addrow">
+        <input type="text" id="custom-model" placeholder="add any OpenRouter model id...">
+        <button class="secondary" id="add-model-btn">Add</button>
+      </div>
+
+      <label for="prompt">Prompt</label>
+      <textarea id="prompt">Explain the difference between TCP and UDP in three sentences, for a junior developer.</textarea>
+
+      <button class="run-btn" id="run-btn">Run benchmark</button>
+      <div class="status" id="status"></div>
+    </div>
+
+    <div>
+      <div class="results" id="results">
+        <div class="empty">Results will appear here after you run a benchmark.</div>
+      </div>
+
+      <div class="panel plot-panel">
+        <div class="plot-title-row">
+          <h2 style="margin-bottom:0;">The efficiency plot</h2>
+          <span class="plot-note">dashed line = pareto frontier</span>
+        </div>
+        <div id="plot-holder"><div class="empty">Cost vs. latency for each run lands here.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const BASELINE_MODELS = [
+  {id:'openai/gpt-4o', label:'GPT-4o'},
+  {id:'openai/gpt-4o-mini', label:'GPT-4o mini'},
+];
+const EFFICIENT_MODELS = [
+  {id:'meta-llama/llama-3.1-8b-instruct', label:'Llama 3.1 8B'},
+  {id:'qwen/qwen-2.5-7b-instruct', label:'Qwen 2.5 7B'},
+  {id:'mistralai/mistral-7b-instruct', label:'Mistral 7B'},
+  {id:'deepseek/deepseek-chat', label:'DeepSeek Chat'},
+  {id:'google/gemma-2-9b-it', label:'Gemma 2 9B'},
+];
+
+const baselineList = document.getElementById('baseline-list');
+const efficientList = document.getElementById('efficient-list');
+const resultsEl = document.getElementById('results');
+const plotHolder = document.getElementById('plot-holder');
+const statusEl = document.getElementById('status');
+const runBtn = document.getElementById('run-btn');
+
+let customModels = [];
+
+function renderModelLists(){
+  baselineList.innerHTML = BASELINE_MODELS.map(m => modelRow(m,'baseline')).join('');
+  efficientList.innerHTML = EFFICIENT_MODELS.concat(customModels).map(m => modelRow(m,'efficient')).join('');
+}
+function modelRow(m, kind){
+  const checked = (kind==='baseline' && m.id==='openai/gpt-4o-mini') || (kind==='efficient' && (m.id==='meta-llama/llama-3.1-8b-instruct' || m.id==='qwen/qwen-2.5-7b-instruct'));
+  return `<label class="model-row"><input type="checkbox" value="${m.id}" data-kind="${kind}" ${checked?'checked':''}> ${m.label} <span class="tag ${kind}">${kind}</span></label>`;
+}
+renderModelLists();
+
+document.getElementById('add-model-btn').addEventListener('click', () => {
+  const input = document.getElementById('custom-model');
+  const val = input.value.trim();
+  if(!val) return;
+  customModels.push({id:val, label:val});
+  input.value='';
+  renderModelLists();
+});
+
+function selectedModels(){
+  return Array.from(document.querySelectorAll('.model-row input:checked')).map(el => ({
+    id: el.value, kind: el.dataset.kind
+  }));
+}
+
+async function callOpenRouter(apiKey, modelId, prompt){
+  const start = performance.now();
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method:'POST',
+    headers:{
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type':'application/json',
+      'HTTP-Referer':'https://claude.ai',
+      'X-Title':'Efficiency Bench'
+    },
+    body: JSON.stringify({
+      model: modelId,
+      messages: [{role:'user', content: prompt}],
+      usage: {include:true}
+    })
+  });
+  const elapsed = performance.now() - start;
+  if(!res.ok){
+    const errText = await res.text();
+    throw new Error(`HTTP ${res.status}: ${errText.slice(0,200)}`);
+  }
+  const data = await res.json();
+  const text = data.choices?.[0]?.message?.content ?? '(empty response)';
+  const usage = data.usage || {};
+  const cost = usage.cost != null ? usage.cost : null;
+  return {
+    text,
+    latencyMs: Math.round(elapsed),
+    promptTokens: usage.prompt_tokens ?? null,
+    completionTokens: usage.completion_tokens ?? null,
+    cost
+  };
+}
+
+function statCard(modelId, kind){
+  return `<div class="result-card" id="card-${cssId(modelId)}">
+    <div class="result-head">
+      <span class="result-model">${modelId}</span>
+      <span class="tag ${kind}">${kind}</span>
+    </div>
+    <div class="stat-row" id="stats-${cssId(modelId)}"><b>running...</b></div>
+    <div class="result-body" id="body-${cssId(modelId)}">Waiting on response...</div>
+  </div>`;
+}
+function cssId(s){ return s.replace(/[^a-zA-Z0-9]/g,'_'); }
+
+let runData = []; // {id, kind, latencyMs, cost, rating}
+
+async function runBenchmark(){
+  const apiKey = document.getElementById('apikey').value.trim();
+  const prompt = document.getElementById('prompt').value.trim();
+  const models = selectedModels();
+
+  if(!apiKey){ statusEl.textContent = 'Add your OpenRouter API key first.'; return; }
+  if(!prompt){ statusEl.textContent = 'Write a prompt first.'; return; }
+  if(models.length === 0){ statusEl.textContent = 'Select at least one model.'; return; }
+
+  runBtn.disabled = true;
+  statusEl.textContent = `Running ${models.length} model(s)...`;
+  resultsEl.innerHTML = models.map(m => statCard(m.id, m.kind)).join('');
+  runData = [];
+
+  await Promise.all(models.map(async (m) => {
+    try{
+      const r = await callOpenRouter(apiKey, m.id, prompt);
+      document.getElementById(`stats-${cssId(m.id)}`).innerHTML =
+        `<span><b>${r.latencyMs}ms</b> latency</span>
+         <span><b>${r.completionTokens ?? '—'}</b> tokens out</span>
+         <span><b>${r.cost != null ? '$'+r.cost.toFixed(6) : 'n/a'}</b> cost</span>`;
+      document.getElementById(`body-${cssId(m.id)}`).textContent = r.text;
+      addStars(m.id);
+      runData.push({id:m.id, kind:m.kind, latencyMs:r.latencyMs, cost:r.cost, rating:3});
+    }catch(err){
+      const card = document.getElementById(`card-${cssId(m.id)}`);
+      card.classList.add('error');
+      document.getElementById(`stats-${cssId(m.id)}`).innerHTML = `<b>failed</b>`;
+      document.getElementById(`body-${cssId(m.id)}`).textContent = err.message;
+    }
+  }));
+
+  statusEl.textContent = `Done. ${runData.length}/${models.length} succeeded.`;
+  runBtn.disabled = false;
+  drawPlot();
+}
+
+function addStars(modelId){
+  const body = document.getElementById(`body-${cssId(modelId)}`);
+  const rateDiv = document.createElement('div');
+  rateDiv.className = 'rate';
+  rateDiv.innerHTML = `<span>rate quality</span>` + [1,2,3,4,5].map(n=>`<span class="star on" data-n="${n}" data-model="${cssId(modelId)}">★</span>`).join('');
+  body.after(rateDiv);
+  rateDiv.querySelectorAll('.star').forEach(star => {
+    star.addEventListener('click', (e) => {
+      const n = parseInt(e.target.dataset.n);
+      rateDiv.querySelectorAll('.star').forEach(s => {
+        s.classList.toggle('on', parseInt(s.dataset.n) <= n);
+      });
+      const entry = runData.find(d => cssId(d.id) === e.target.dataset.model);
+      if(entry){ entry.rating = n; drawPlot(); }
+    });
+  });
+}
+
+function drawPlot(){
+  const valid = runData.filter(d => d.cost != null && d.latencyMs != null);
+  if(valid.length === 0){
+    plotHolder.innerHTML = `<div class="empty">No cost data returned for this run yet — some providers delay usage stats by a few seconds. Try again.</div>`;
+    return;
+  }
+  const W=1000, H=440, PAD=64;
+  const maxCost = Math.max(...valid.map(d=>d.cost), 0.00001) * 1.15;
+  const maxLat = Math.max(...valid.map(d=>d.latencyMs)) * 1.15;
+
+  const x = c => PAD + (c/maxCost) * (W - PAD*2);
+  const y = l => H - PAD - (l/maxLat) * (H - PAD*2);
+
+  // pareto frontier: lower cost AND lower latency is better
+  const sorted = [...valid].sort((a,b)=>a.cost-b.cost);
+  let frontier = [];
+  let bestLat = Infinity;
+  sorted.forEach(d => {
+    if(d.latencyMs < bestLat){ frontier.push(d); bestLat = d.latencyMs; }
+  });
+
+  let gridLines = '';
+  for(let i=0;i<=4;i++){
+    const gx = PAD + i*(W-PAD*2)/4;
+    const gy = PAD + i*(H-PAD*2)/4;
+    gridLines += `<line class="grid-line" x1="${gx}" y1="${PAD}" x2="${gx}" y2="${H-PAD}"/>`;
+    gridLines += `<line class="grid-line" x1="${PAD}" y1="${gy}" x2="${W-PAD}" y2="${gy}"/>`;
+  }
+
+  const frontierPath = frontier.map(d => `${x(d.cost)},${y(d.latencyMs)}`).join(' ');
+
+  const dots = valid.map(d => {
+    const color = d.kind === 'baseline' ? 'var(--rust)' : 'var(--teal)';
+    const r = 5 + (d.rating || 3) * 1.6;
+    return `<g>
+      <circle cx="${x(d.cost)}" cy="${y(d.latencyMs)}" r="${r}" fill="${color}" fill-opacity="0.75" stroke="${color}" stroke-width="1.5"/>
+      <text class="dot-label" x="${x(d.cost)+r+4}" y="${y(d.latencyMs)+4}">${d.id.split('/').pop()}</text>
+    </g>`;
+  }).join('');
+
+  plotHolder.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+      ${gridLines}
+      <line x1="${PAD}" y1="${H-PAD}" x2="${W-PAD}" y2="${H-PAD}" stroke="var(--ink)" stroke-width="1"/>
+      <line x1="${PAD}" y1="${PAD}" x2="${PAD}" y2="${H-PAD}" stroke="var(--ink)" stroke-width="1"/>
+      <text class="axis-label" x="${W/2}" y="${H-24}" text-anchor="middle">COST PER REQUEST (USD) →</text>
+      <text class="axis-label" x="20" y="${H/2}" text-anchor="middle" transform="rotate(-90 20 ${H/2})">← LATENCY (ms)</text>
+      <polyline class="frontier-line" points="${frontierPath}"/>
+      ${dots}
+    </svg>
+    <p class="plot-note" style="margin-top:6px;">Dot size = your quality rating. Points on the amber line beat everything to their upper-right on both cost and speed.</p>
+  `;
+}
+
+runBtn.addEventListener('click', runBenchmark);
+</script>
+</body>
+</html>
